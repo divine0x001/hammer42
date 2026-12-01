@@ -1,0 +1,15 @@
+#!/bin/sh
+# hammer42 launcher (macOS + Linux). Needs python3 >= 3.6 and a C compiler.
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+# follow a symlink (installed in ~/.local/bin)
+if [ -L "$0" ]; then
+	LINK=$(readlink "$0")
+	case "$LINK" in /*) ;; *) LINK="$(dirname "$0")/$LINK" ;; esac
+	HERE=$(cd "$(dirname "$LINK")" && pwd -P)
+fi
+command -v python3 >/dev/null 2>&1 || { echo "hammer42: python3 is required" >&2; exit 1; }
+if [ -z "$CC" ] && ! command -v cc >/dev/null 2>&1; then
+	for c in gcc clang; do command -v "$c" >/dev/null 2>&1 && { CC=$c; export CC; break; }; done
+	[ -n "$CC" ] || { echo "hammer42: a C compiler (cc, gcc or clang) is required" >&2; exit 1; }
+fi
+PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m hammer42 "$@"
