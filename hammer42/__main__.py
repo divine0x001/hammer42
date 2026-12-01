@@ -16,11 +16,14 @@ def main(argv=None):
     p.add_argument("path", nargs="?", help="project folder (default: current folder)")
     p.add_argument("-q", "--quick", action="store_true", help="fewer random runs, faster")
     p.add_argument("--no-tui", action="store_true", help="plain output (automatic when not a terminal)")
+    p.add_argument("--no-norm", action="store_true", help="skip the norminette checks")
     p.add_argument("-v", "--verbose", action="store_true", help="plain mode: list passing tests too")
     p.add_argument("--version", action="version", version="hammer42 " + __version__)
     p.add_argument("--update", action="store_true", help="update hammer42 to the latest version")
     p.add_argument("--uninstall", action="store_true", help="remove hammer42 from this computer")
     a = p.parse_args(argv)
+    if a.no_norm:
+        os.environ["HAMMER42_NO_NORM"] = "1"
     if a.update:
         return update()
     if a.uninstall:
@@ -38,6 +41,17 @@ def main(argv=None):
     if not os.path.isdir(path):
         p.error("folder not found: " + path)
 
+    from . import autoupdate
+    updater = autoupdate.Updater().start()
+    try:
+        return run(a, p, suite, path, updater)
+    finally:
+        msg = updater.finish()
+        if msg:
+            print(msg)
+
+
+def run(a, p, suite, path, updater):
     interactive = sys.stdin.isatty() and sys.stdout.isatty() and not a.no_tui
     if not interactive:
         suite = suite or app.detect(path)
@@ -56,7 +70,7 @@ def main(argv=None):
             p.error("could not detect the project; pass libft, printf, gnl or push_swap")
         return plain.run(suite, path, a.quick, a.verbose)
     from . import tui
-    last = tui.main(suite, path if (suite or a.path or a.project) else os.getcwd(), a.quick)
+    last = tui.main(suite, path if (suite or a.path or a.project) else os.getcwd(), a.quick, updater)
     if last is None:
         return 0
     t = last.totals()
@@ -74,20 +88,13 @@ ONE_LINER = "curl -fsSL https://raw.githubusercontent.com/divine0x001/hammer42/m
 
 
 def update():
-    import subprocess
-    if not os.path.isdir(os.path.join(ROOT, ".git")):
+    from . import autoupdate
+    msg = autoupdate.update_now()
+    if msg is None:
         print("hammer42 n'a pas été installé avec git. Pour mettre à jour, relance :\n  " + ONE_LINER)
         return 1
-    before = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], stdout=subprocess.PIPE,
-                            universal_newlines=True).stdout.strip()
-    r = subprocess.run(["git", "-C", ROOT, "pull", "--ff-only", "--quiet"])
-    if r.returncode:
-        print("mise à jour impossible (modifications locales dans %s ?)" % ROOT)
-        return 1
-    after = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], stdout=subprocess.PIPE,
-                           universal_newlines=True).stdout.strip()
-    print("déjà à jour (%s)" % after if before == after else "mis à jour : %s -> %s" % (before, after))
-    return 0
+    print(msg)
+    return 0 if not msg.startswith(("impossible", "mise à jour impossible")) else 1
 
 
 def uninstall():

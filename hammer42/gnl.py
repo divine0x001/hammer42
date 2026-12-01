@@ -199,7 +199,7 @@ def compare_lines(got, want):
 
 def run(ctx):
     proj = core.copy_project(ctx.project, ctx.path("proj"))
-    env = core.sanitizer_env()
+    env = core.sanitizer_env({"GNL_MAX_LINES": "100000"})   # stops a GNL that never reaches EOF
 
     ctx.section("Files")
     missing = [f for f in FILES if not os.path.isfile(os.path.join(proj, f))]

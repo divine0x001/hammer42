@@ -10,6 +10,7 @@
 #include "get_next_line.h"
 #include "hm.h"
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -48,17 +49,36 @@ static int	open_arg(const char *path)
 	return (open(path, O_RDONLY));
 }
 
+/* A file of N bytes holds at most N lines: more means get_next_line never
+ * reaches EOF (e.g. it keeps returning empty lines). Stop instead of looping. */
+static long	max_lines(int fd)
+{
+	struct stat	st;
+
+	const char	*env = getenv("GNL_MAX_LINES");
+	long		cap = env ? atol(env) : 50000000L;
+
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size + 1 < cap)
+		return ((long)st.st_size + 1);
+	return (cap);
+}
+
 static int	drain(int fd, const char *tag)
 {
 	char	*l;
 	int		n = 0;
+	long	limit = max_lines(fd);
 
 	while ((l = get_next_line(fd)) != NULL)
 	{
 		if (tag)
 			out_line(tag, -1, l);
 		free(l);
-		n++;
+		if (++n > limit)
+		{
+			out("EXTRA 0\n");
+			break ;
+		}
 	}
 	return (n);
 }
@@ -110,10 +130,14 @@ int	main(int ac, char **av)
 		int	fds[16];
 		int	n = ac - 2 > 16 ? 16 : ac - 2;
 		int	alive = n;
+		long	budget = 0;
 
 		for (int i = 0; i < n; i++)
+		{
 			fds[i] = open(av[i + 2], O_RDONLY);
-		while (alive)
+			budget += max_lines(fds[i]);
+		}
+		while (alive && budget-- > 0)
 		{
 			alive = 0;
 			for (int i = 0; i < n; i++)
@@ -139,11 +163,16 @@ int	main(int ac, char **av)
 		/* every file read to EOF, one after the other, in the same process */
 		for (int i = 2; i < ac; i++)
 		{
+			long	n = 0;
+
 			fd = open_arg(av[i]);
+			long	limit = max_lines(fd);
 			while ((l = get_next_line(fd)) != NULL)
 			{
 				out_line("F", i - 2, l);
 				free(l);
+				if (++n > limit)
+					break ;
 			}
 			close(fd);
 		}

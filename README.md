@@ -19,6 +19,7 @@ Environ 7 000 tests, une interface façon jeu dans le terminal, des succès à d
 ![Python](https://img.shields.io/badge/python-3.6+-3776AB?logo=python&logoColor=white)
 ![Dépendances](https://img.shields.io/badge/dépendances-aucune-brightgreen)
 ![Licence](https://img.shields.io/badge/licence-MIT-blue)
+[![self-test](https://github.com/divine0x001/hammer42/actions/workflows/selftest.yml/badge.svg)](https://github.com/divine0x001/hammer42/actions/workflows/selftest.yml)
 
 </div>
 
@@ -38,9 +39,13 @@ Le script :
 - crée la commande `hammer42` dans `~/.local/bin` ;
 - ajoute ce dossier à ton `PATH` s'il n'y est pas déjà (zsh, bash ou fish).
 
+**Mises à jour automatiques** : hammer42 vérifie en arrière-plan, au plus toutes les 6 h, s'il existe une nouvelle
+version. Si oui, il l'installe quand tu quittes. Il ne ralentit jamais le démarrage, et rien ne se passe sans réseau ou
+si tu as modifié le code. Pour couper : `export HAMMER42_NO_UPDATE=1`.
+
 | | |
 |---|---|
-| Mettre à jour | `hammer42 --update` |
+| Mettre à jour tout de suite | `hammer42 --update` |
 | Désinstaller | `hammer42 --uninstall` |
 
 ## Utilisation
@@ -57,6 +62,7 @@ hammer42 libft ~/chemin/vers/libft
 hammer42 printf .               # ft_printf
 hammer42 gnl . --quick          # get_next_line, version rapide
 hammer42 push_swap . --no-tui   # sortie texte (CI, scripts) : code retour 1 si échec
+hammer42 libft . --no-norm      # sans la norminette (pratique en plein dev)
 ```
 
 > **Ton projet n'est jamais modifié** : tout se passe dans une copie temporaire. Un rapport complet est écrit dans
@@ -264,6 +270,17 @@ Ouvre une issue avec le nom du test et le détail affiché (touche `⏎`). Les s
 Non. C'est un outil pour trouver tes bugs **avant** la correction. Comprends ce qui casse, corrige-le toi-même. Un
 testeur au vert ne garantit pas la note.
 </details>
+
+## Fiabilité
+
+À chaque modification, une CI GitHub Actions lance hammer42 sous **Ubuntu** et **macOS** :
+- sur des projets de référence corrects (`tests/fixtures/`), qui doivent obtenir **0 échec** : ça vérifie qu'il n'y a
+  pas de faux positif ;
+- sur des copies cassées exprès (strlen décalé d'un, fuite dans `ft_split`, `%X` en minuscules, mauvaise valeur de
+  retour, ligne sans `\n`, buffer statique pas remis à zéro, doublons acceptés par push_swap), qui doivent toutes être
+  attrapées.
+
+En local : `sh tests/selftest.sh`.
 
 ## Licence
 

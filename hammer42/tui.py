@@ -439,8 +439,9 @@ def intro(scr, pal):
 # ====================================================================== menu
 
 class Menu(object):
-    def __init__(self, scr, pal, start_path, quick=False):
+    def __init__(self, scr, pal, start_path, quick=False, updater=None):
         self.scr, self.pal = scr, pal
+        self.updater = updater
         self.path = start_path
         det = app.detect(start_path)
         self.sel = app.SUITES.index(det) if det else 0
@@ -550,6 +551,11 @@ class Menu(object):
             pal(K["dim"]))
         if self.msg:
             put(s, y + 2, cx + 1, self.msg, pal(K["fail"]) | curses.A_BOLD)
+        up = self.updater
+        if up is not None and up.state == "available":
+            txt = " %s Nouvelle version %s disponible : elle s'installe toute seule quand tu quittes " % (
+                G["star"], up.new_version or "")
+            put(s, h - 2, max(0, (w - len(txt)) // 2), txt, pal(K["black"], GRAD[int(t * 4) % 9]) | curses.A_BOLD)
         self.parts.draw(s, pal)
         keybar(s, pal, h - 1, [(u("⏎", "Entrée"), "Lancer"), (u("↑↓", "Haut/Bas"), "Cible"), ("M", "Mode"),
                                ("P", "Dossier"), ("A", "Succès"), ("?", "Aide"), ("Q", "Quitter")])
@@ -1333,7 +1339,7 @@ def show_help(scr, pal):
 
 # ====================================================================== main
 
-def main(suite=None, path=None, quick=False):
+def main(suite=None, path=None, quick=False, updater=None):
     def body(scr):
         curses.curs_set(0)
         scr.keypad(True)
@@ -1344,7 +1350,7 @@ def main(suite=None, path=None, quick=False):
         last = None
         while True:
             if need_pick:
-                picked = Menu(scr, pal, cur_path, cur_quick).loop()
+                picked = Menu(scr, pal, cur_path, cur_quick, updater).loop()
                 if not picked:
                     return last
                 cur_suite, cur_path, cur_quick = picked

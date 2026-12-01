@@ -262,6 +262,9 @@ def check_symbols(ctx, section, objs, allowed, own_prefixes=("ft_",)):
 # ---------------------------------------------------------------- norminette
 
 def check_norm(ctx, section, root, files=None):
+    if os.environ.get("HAMMER42_NO_NORM"):
+        ctx.result(section, "norminette", SKIP, "disabled (--no-norm)")
+        return
     exe = shutil.which("norminette")
     if not exe:
         ctx.result(section, "norminette", SKIP, "norminette not installed (pip install norminette)")

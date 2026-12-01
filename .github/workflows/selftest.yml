@@ -1,0 +1,27 @@
+name: self-test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  selftest:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-22.04, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: |
+          python3 --version
+          cc --version | head -1
+      - name: self-test (reference projects pass, broken ones are caught)
+        run: sh tests/selftest.sh
+      - name: installer (one-line install from this checkout)
+        run: |
+          sh install.sh
+          "$HOME/.local/bin/hammer42" --version
