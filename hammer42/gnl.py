@@ -17,6 +17,13 @@ FILES = ["get_next_line.c", "get_next_line_utils.c", "get_next_line.h"]
 SIZES_FULL = [1, 2, 3, 4, 5, 7, 8, 13, 16, 32, 42, 64, 100, 1024, 4096, 9999, 10000000]
 SIZES_QUICK = [1, 5, 42, 9999, 10000000]
 JOBS = max(4, min(12, os.cpu_count() or 4))
+HUGE = 1000000
+SLOW_HUGE = ("too slow with BUFFER_SIZE=%d (still running after the time limit). Usually a malloc of "
+             "BUFFER_SIZE bytes on every call: allowed by the subject, but slow on big files")
+
+
+def run_timeout(bs):
+    return 30 if bs == 1 else 60 if bs >= HUGE else 15
 
 
 def detect(path):
@@ -281,14 +288,16 @@ def run(ctx):
 
         def one(item):
             name, (path, data) = item
-            return name, data, drive(bs, "run", path, timeout=30 if bs == 1 else 15)
+            return name, data, drive(bs, "run", path, timeout=run_timeout(bs))
 
         with ThreadPoolExecutor(max_workers=JOBS) as pool:
             for name, data, o in pool.map(one, list(files.items())):
                 ctx.check_cancel()
                 pb = o.problem()
                 diff = compare_lines(o.lines, split_lines(data))
-                if pb and pb[0] in (CRASH, TIMEOUT):
+                if pb and pb[0] == TIMEOUT and bs >= HUGE:
+                    ctx.result(sec, name, WARN, SLOW_HUGE % bs)
+                elif pb and pb[0] in (CRASH, TIMEOUT):
                     ctx.result(sec, name, pb[0], pb[1])
                 elif diff:
                     ctx.result(sec, name, KO, diff)
@@ -310,13 +319,16 @@ def run(ctx):
     order = [(n, v) for n, v in files.items() if len(v[1]) <= 7000]
 
     def seq(bs):
-        return bs, drive(bs, "seq", *[p for _, (p, _) in order], timeout=120)
+        return bs, drive(bs, "seq", *[p for _, (p, _) in order], timeout=240 if bs >= HUGE else 120)
 
     want_seq = [(i, ln) for i, (_, (_, d)) in enumerate(order) for ln in split_lines(d)]
     with ThreadPoolExecutor(max_workers=JOBS) as pool:
         for bs, o in pool.map(seq, [b for b in all_sizes if bins.get(b)]):
             name = "%d files read to EOF one after another (BUFFER_SIZE=%s)" % (len(order), bs or "default")
             pb = o.problem()
+            if pb and pb[0] == TIMEOUT and bs >= HUGE:
+                ctx.result("Reuse after EOF", name, WARN, SLOW_HUGE % bs)
+                continue
             if pb:
                 ctx.result("Reuse after EOF", name, pb[0], pb[1])
                 continue
