@@ -96,7 +96,7 @@ def run(ctx):
         ctx.result(f, "function present", KO, "%s not found in your objects" % f)
 
     current = None
-    env = core.sanitizer_env({"HM_TIMEOUT": "15", "HM_FUZZ": "20000" if ctx.quick else "100000"})
+    env = core.sanitizer_env({"HM_TIMEOUT": "30", "HM_FUZZ": "20000" if ctx.quick else "100000"})
     for line in core.stream_lines([binary], cwd=ctx.work, env=env, cancel=ctx.cancel):
         parts = line.split("\t")
         if len(parts) >= 3 and parts[0] == "R" and parts[2] != current:

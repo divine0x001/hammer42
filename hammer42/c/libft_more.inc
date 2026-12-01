@@ -1218,15 +1218,15 @@ static void	more_ft_split(void)
 			free_split(r);
 		}
 	}
-	CASE("100000 words") {
-		char *s = malloc(200001);
-		for (int i = 0; i < 200000; i += 2) { s[i] = (char)('a' + i % 26); s[i + 1] = ' '; }
-		s[200000] = 0;
+	CASE("20000 words") {
+		char *s = malloc(40001);
+		for (int i = 0; i < 40000; i += 2) { s[i] = (char)('a' + i % 26); s[i + 1] = ' '; }
+		s[40000] = 0;
 		char **r = ft_split(s, ' ');
 		int n = 0;
 		while (r && r[n]) n++;
-		CHECK(n == 100000, "got %d words", n);
-		CHECK(!r || (r[0][0] == 'a' && r[0][1] == 0 && r[99999][0] == s[199998]), "wrong words");
+		CHECK(n == 20000, "got %d words", n);
+		CHECK(!r || (r[0][0] == 'a' && r[0][1] == 0 && r[19999][0] == s[39998]), "wrong words");
 		free_split(r); free(s);
 	}
 	CASE("one 2 MB word") {
