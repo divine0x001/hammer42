@@ -25,3 +25,26 @@ jobs:
         run: |
           sh install.sh
           "$HOME/.local/bin/hammer42" --version
+
+  fedora:
+    name: ${{ matrix.image }} (libasan ${{ matrix.asan }})
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["fedora:41", "fedora:42"]
+        asan: ["yes", "no"]
+    steps:
+      - name: packages (like a fresh Fedora with the C toolchain)
+        run: |
+          dnf install -y -q gcc make python3 git binutils diffutils findutils procps-ng
+          if [ "${{ matrix.asan }}" = "yes" ]; then dnf install -y -q libasan; fi
+      - uses: actions/checkout@v5
+      - name: tools
+        run: |
+          python3 --version
+          cc --version | head -1
+          rpm -q glibc libasan || true
+      - name: self-test (reference projects pass, broken ones are caught)
+        run: sh tests/selftest.sh
