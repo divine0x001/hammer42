@@ -37,7 +37,7 @@ def sizes(ctx):
 def plan(ctx):
     return (["Files", "Norminette", "README", "Symbols", "Compile"] +
             ["BUFFER_SIZE=%d" % n for n in sizes(ctx)] + ["no -D BUFFER_SIZE"] +
-            ["Reuse after EOF", "stdin & pipes", "Invalid fd", "Read error", "Malloc failure",
+            ["Memory at EOF", "Reuse after EOF", "stdin & pipes", "Invalid fd", "Read error", "Malloc failure",
              "Read as little as possible", "Performance", "Multiple fd (extra)"])
 
 
@@ -180,9 +180,18 @@ class Output(object):
             return CRASH, "the driver did not finish (exit() inside get_next_line?)"
         if self.stats.get("badfree"):
             return KO, "invalid or double free detected"
-        if check_leaks and self.stats.get("live"):
-            return LEAK, "memory leak: %d block(s), %d byte(s) still allocated after reaching EOF" % (
-                self.stats["live"], self.stats.get("bytes", 0))
+        live = self.stats.get("live", 0)
+        lost = live - self.stats.get("reach", 0)
+        if check_leaks and lost > 0:
+            return LEAK, "memory leak: %d block(s) lost after reaching EOF (no pointer to them anymore)%s" % (
+                lost, "" if lost == live else "; %d more still held by a static variable" % (live - lost))
+        return None
+
+    def held(self):
+        """Blocks still pointed to by a static variable at the end ('still reachable')."""
+        live = self.stats.get("live", 0)
+        if live and live == self.stats.get("reach", 0):
+            return live, self.stats.get("reachbytes", 0)
         return None
 
 
@@ -278,6 +287,8 @@ def run(ctx):
         timeout = kw.pop("timeout", 20)
         return Output(core.run([exe] + list(args), cwd=ctx.work, env=env, timeout=timeout, **kw))
 
+    held = []                          # (bs, file, blocks, bytes) still reachable after EOF
+
     # ---- every file with every BUFFER_SIZE
     for bs in all_sizes:
         sec = "BUFFER_SIZE=%d" % bs if bs else "no -D BUFFER_SIZE"
@@ -306,7 +317,24 @@ def run(ctx):
                 elif pb:
                     ctx.result(sec, name, pb[0], pb[1])
                 else:
-                    ctx.result(sec, name, OK, "%d line(s)" % len(o.lines))
+                    h = o.held()
+                    if h:
+                        held.append((bs, name) + h)
+                    ctx.result(sec, name, OK, "%d line(s)" % len(o.lines) +
+                               (" (%d block still held by a static after EOF)" % h[0] if h else ""))
+
+    ctx.section("Memory at EOF")
+    if held:
+        bs, name, blocks, nbytes = max(held, key=lambda x: x[3])
+        ctx.result("Memory at EOF", "nothing left allocated after the last NULL", WARN,
+                   "in %d run(s), get_next_line still holds memory in a static variable after returning NULL "
+                   "(up to %d block(s), %d byte(s): e.g. %r with BUFFER_SIZE=%s). valgrind calls this "
+                   "\"still reachable\", not a leak, and most correctors accept it; cleaner: free it and "
+                   "set the pointer to NULL when you return NULL at EOF."
+                   % (len(held), blocks, nbytes, name, bs or "default"))
+    else:
+        ctx.result("Memory at EOF", "nothing left allocated after the last NULL", OK,
+                   "the static buffer is freed at EOF")
 
     base = 42 if bins.get(42) else next((b for b in all_sizes if bins.get(b)), None)
     if base is None:

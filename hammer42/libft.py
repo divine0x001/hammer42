@@ -19,8 +19,18 @@ PART3 = ["lstnew", "lstadd_front", "lstsize", "lstlast", "lstadd_back", "lstdelo
 FUNCS = ["ft_" + f for f in PART1 + PART2 + PART3]
 
 
+def find_header(root):
+    """libft.h at the root, else in a sub-folder (include/, includes/, inc/...)."""
+    if os.path.isfile(os.path.join(root, "libft.h")):
+        return os.path.join(root, "libft.h")
+    found = sorted(glob.glob(os.path.join(root, "**", "libft.h"), recursive=True), key=len)
+    return found[0] if found else None
+
+
 def detect(path):
-    return os.path.isfile(os.path.join(path, "libft.h"))
+    if os.path.isfile(os.path.join(path, "libft.h")):
+        return True
+    return any(os.path.isfile(os.path.join(path, d, "libft.h")) for d in ("include", "includes", "inc", "headers"))
 
 
 def plan(ctx):
@@ -34,18 +44,23 @@ def run(ctx):
     built = core.check_makefile(ctx, "Makefile", proj, "libft.a")
     with open(os.path.join(proj, "Makefile"), errors="replace") as f:
         mk = f.read()
-    unused = [os.path.basename(p) for p in sorted(glob.glob(os.path.join(proj, "*.c")))
-              if os.path.basename(p)[:-2] not in mk]
+    srcs_all = core.c_sources(proj)              # recursive: srcs/, src/... layouts too
+    unused = [os.path.relpath(p, proj) for p in srcs_all if os.path.basename(p)[:-2] not in mk]
     if unused and "wildcard" not in mk:
         ctx.result("Makefile", "no unused files", WARN,
                    "not referenced in the Makefile (unused files are forbidden): " + ", ".join(unused))
-    for f in ("libft.h", "Makefile"):
-        if not os.path.isfile(os.path.join(proj, f)):
-            ctx.result("Makefile", "file " + f, KO, "missing at the repository root")
+    hdr_path = find_header(proj)
+    if not os.path.isfile(os.path.join(proj, "Makefile")):
+        ctx.result("Makefile", "file Makefile", KO, "missing at the repository root")
+    if not hdr_path:
+        ctx.result("Makefile", "file libft.h", KO, "libft.h not found")
+    elif os.path.dirname(hdr_path) != proj:
+        ctx.result("Makefile", "file libft.h", WARN, "libft.h is in %s/ (the subject expects it at the root)"
+                   % os.path.relpath(os.path.dirname(hdr_path), proj))
 
     ctx.section("Norminette")
-    core.check_norm(ctx, "Norminette", proj,
-                    sorted(glob.glob(os.path.join(proj, "*.c")) + glob.glob(os.path.join(proj, "*.h"))))
+    core.check_norm(ctx, "Norminette", proj, core.c_sources(proj, exclude_main=False) +
+                    sorted(glob.glob(os.path.join(proj, "**", "*.h"), recursive=True)))
 
     ctx.section("README")
     core.check_readme(ctx, "README", proj)
@@ -55,9 +70,10 @@ def run(ctx):
     objdir = ctx.path("objs")
     os.makedirs(objdir)
     objs = []
-    for src in sorted(glob.glob(os.path.join(proj, "*.c"))):
-        o = os.path.join(objdir, os.path.basename(src)[:-2] + ".o")
-        if core.run([ctx.cc, "-c", src, "-o", o, "-I" + proj], timeout=60).rc == 0:
+    incs = ["-I" + d for d in core.header_dirs(proj)]
+    for i, src in enumerate(srcs_all):
+        o = os.path.join(objdir, "%03d_%s.o" % (i, os.path.basename(src)[:-2]))
+        if core.run([ctx.cc, "-c", src, "-o", o] + incs, timeout=60).rc == 0:
             objs.append(o)
     defined = core.check_symbols(ctx, "Symbols", objs, {"malloc", "free", "write"}) if objs else set()
     present = [f for f in FUNCS if f in defined]
@@ -67,8 +83,7 @@ def run(ctx):
     else:
         ctx.result("Symbols", "all mandatory functions", OK, "%d/%d present" % (len(FUNCS), len(FUNCS)))
     if "lstsize" not in "".join(missing):
-        hdr = open(os.path.join(proj, "libft.h"), errors="replace").read() if os.path.isfile(
-            os.path.join(proj, "libft.h")) else ""
+        hdr = open(hdr_path, errors="replace").read() if hdr_path else ""
         if re.search(r"\bint\s+ft_lstsize", hdr) and not re.search(r"unsigned\s+int\s+ft_lstsize", hdr):
             ctx.result("Symbols", "ft_lstsize prototype", WARN,
                        "42 Next subject: unsigned int ft_lstsize(t_list *lst);")

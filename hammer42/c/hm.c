@@ -12,6 +12,16 @@
 #include <errno.h>
 #include <stdint.h>
 #include <sys/wait.h>
+#if defined(__APPLE__)
+# include <mach-o/dyld.h>
+# include <mach-o/getsect.h>
+#endif
+
+#if defined(__GNUC__) || defined(__clang__)
+# define HM_NOASAN __attribute__((no_sanitize_address))
+#else
+# define HM_NOASAN
+#endif
 
 /* ======================= allocation tracker ======================= */
 
@@ -218,6 +228,129 @@ size_t	hm_bad_frees(void) { return (g_bad_free); }
 size_t	hm_read_calls(void) { return (g_rd_calls); }
 size_t	hm_read_bytes(void) { return (g_rd_bytes); }
 void	hm_read_fail_at(size_t n) { g_rd_fail_at = n; g_rd_calls = 0; }
+
+/* ---- "still reachable": live blocks pointed to by static/global variables ----
+ * Like valgrind: a block is reachable if a pointer to it (or into it) sits in
+ * the program's static data (.data/.bss), directly or through other reachable
+ * blocks. A GNL that keeps its static stash after EOF is not leaking. */
+
+typedef struct s_rb { uintptr_t lo, hi; int mark; } t_rb;
+
+static t_rb	*g_rb;
+static size_t	g_nrb;
+
+static int	rb_cmp(const void *a, const void *b)
+{
+	uintptr_t x = ((const t_rb *)a)->lo, y = ((const t_rb *)b)->lo;
+	return (x < y ? -1 : x > y);
+}
+
+static t_rb	*rb_find(uintptr_t v)
+{
+	size_t lo = 0, hi = g_nrb;
+
+	while (lo < hi)
+	{
+		size_t mid = (lo + hi) / 2;
+		if (v < g_rb[mid].lo)
+			hi = mid;
+		else if (v >= g_rb[mid].hi)
+			lo = mid + 1;
+		else
+			return (&g_rb[mid]);
+	}
+	return (NULL);
+}
+
+/* scan [from, to) for pointers into live blocks; skip the tracker's own tables */
+HM_NOASAN static void	rb_scan(const char *from, const char *to)
+{
+	const char *skip_lo = (const char *)g_tab, *skip_hi = (const char *)(g_tab + HM_SLOTS);
+	const char *skip2_lo = (const char *)g_used, *skip2_hi = (const char *)(g_used + HM_USED_MAX);
+	uintptr_t	a = ((uintptr_t)from + sizeof(void *) - 1) & ~(uintptr_t)(sizeof(void *) - 1);
+
+	for (; a + sizeof(void *) <= (uintptr_t)to; a += sizeof(void *))
+	{
+		const char *c = (const char *)a;
+		if ((c >= skip_lo && c < skip_hi) || (c >= skip2_lo && c < skip2_hi))
+			continue ;
+		t_rb *b = rb_find(*(const uintptr_t *)a);
+		if (b && !b->mark)
+			b->mark = 1;
+	}
+}
+
+#if !defined(__APPLE__)
+extern char	__data_start[] __attribute__((weak));
+extern char	_end[] __attribute__((weak));
+#endif
+
+static void	rb_scan_statics(void)
+{
+#if defined(__APPLE__)
+	const struct mach_header_64	*mh = (const struct mach_header_64 *)_dyld_get_image_header(0);
+	const char	*segs[] = {"__DATA", "__DATA_DIRTY", NULL};
+
+	for (int i = 0; mh && segs[i]; i++)
+	{
+		unsigned long	size = 0;
+		uint8_t			*p = getsegmentdata(mh, segs[i], &size);
+		if (p && size)
+			rb_scan((const char *)p, (const char *)p + size);
+	}
+#else
+	if (__data_start && _end && _end > __data_start)
+		rb_scan(__data_start, _end);
+#endif
+}
+
+/* Number of live blocks still reachable from static data (bytes in *nbytes). */
+size_t	hm_reachable(size_t *nbytes)
+{
+	size_t	n = 0, k = 0, bytes = 0;
+	int		grew = 1;
+
+	if (nbytes)
+		*nbytes = 0;
+	if (!g_live)
+		return (0);
+	g_rb = malloc(sizeof(t_rb) * g_live);
+	if (!g_rb)
+		return (0);
+	for (size_t i = 0; i < HM_SLOTS && k < g_live; i++)
+		if (g_tab[i].p && g_tab[i].p != HM_TOMB)
+		{
+			g_rb[k].lo = (uintptr_t)g_tab[i].p;
+			g_rb[k].hi = (uintptr_t)g_tab[i].p + (g_tab[i].n ? g_tab[i].n : 1);
+			g_rb[k++].mark = 0;
+		}
+	g_nrb = k;
+	qsort(g_rb, g_nrb, sizeof(t_rb), rb_cmp);
+	rb_scan_statics();
+	while (grew)                         /* blocks reachable through reachable blocks */
+	{
+		grew = 0;
+		for (size_t i = 0; i < g_nrb; i++)
+			if (g_rb[i].mark == 1)
+			{
+				g_rb[i].mark = 2;
+				rb_scan((const char *)g_rb[i].lo, (const char *)g_rb[i].hi);
+				grew = 1;
+			}
+	}
+	for (size_t i = 0; i < g_nrb; i++)
+		if (g_rb[i].mark)
+		{
+			n++;
+			bytes += (size_t)(g_rb[i].hi - g_rb[i].lo);
+		}
+	free(g_rb);
+	g_rb = NULL;
+	g_nrb = 0;
+	if (nbytes)
+		*nbytes = bytes;
+	return (n);
+}
 
 long	hm_size_of(const void *p)
 {

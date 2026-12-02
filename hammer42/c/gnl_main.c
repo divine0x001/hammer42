@@ -36,9 +36,11 @@ static void	out_line(const char *tag, int idx, const char *line)
 static void	stats(void)
 {
 	char	buf[256];
+	size_t	rbytes;
+	size_t	reach = hm_reachable(&rbytes);
 
-	snprintf(buf, sizeof buf, "S live=%zu bytes=%zu badfree=%zu reads=%zu readbytes=%zu\n",
-		hm_live_count(), hm_live_bytes(), hm_bad_frees(), hm_read_calls(), hm_read_bytes());
+	snprintf(buf, sizeof buf, "S live=%zu bytes=%zu badfree=%zu reads=%zu readbytes=%zu reach=%zu reachbytes=%zu\n",
+		hm_live_count(), hm_live_bytes(), hm_bad_frees(), hm_read_calls(), hm_read_bytes(), reach, rbytes);
 	out(buf);
 }
 

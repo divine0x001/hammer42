@@ -23,6 +23,7 @@ size_t		hm_last_request(void);       /* size of the last malloc request */
 void		hm_fail_at(size_t n);        /* fail the n-th allocation (1-based), 0 = never */
 void		hm_fail_from(size_t n);      /* fail every allocation >= n, 0 = never */
 size_t		hm_bad_frees(void);
+size_t		hm_reachable(size_t *nbytes);   /* live blocks still pointed to by static data */
 
 /* ---- read() wrapper (HM_WRAP_READ) ---- */
 size_t		hm_read_calls(void);

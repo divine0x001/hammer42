@@ -38,6 +38,16 @@ check 0 "ft_printf reference passes" printf "$F/printf"
 check 0 "get_next_line reference passes" gnl "$F/gnl"
 check 0 "push_swap reference passes" push_swap "$F/push_swap"
 
+# same libft, rearranged as srcs/ + includes/ (a very common layout)
+mkdir -p "$WORK/libft_dirs/srcs" "$WORK/libft_dirs/includes"
+cp "$F"/libft/*.c "$WORK/libft_dirs/srcs/"
+cp "$F/libft/libft.h" "$WORK/libft_dirs/includes/"
+cp "$F/libft/README.md" "$WORK/libft_dirs/"
+sed -e 's/^SRCS\t= /SRCS\t= $(addprefix srcs\/, /' -e 's/ft_lst.c$/ft_lst.c)/' \
+	-e 's/%.o: %.c libft.h/%.o: %.c includes\/libft.h/' -e 's/-c $< -o $@/-Iincludes -c $< -o $@/' \
+	"$F/libft/Makefile" > "$WORK/libft_dirs/Makefile"
+check 0 "libft in srcs/ + includes/ passes" libft "$WORK/libft_dirs"
+
 mutant libft_strlen libft ft_str.c 's/^	return (i);$/	return (i + (i > 7));/'
 check 1 "libft: off-by-one strlen is caught" libft "$WORK/libft_strlen"
 mutant libft_leak libft ft_alloc.c 's/^			return (free(r), NULL);$/			return (NULL);/'
@@ -50,6 +60,17 @@ mutant gnl_nl gnl get_next_line.c 's/ - stash) + 1;$/ - stash);/'
 check 1 "get_next_line: missing newline is caught" gnl "$WORK/gnl_nl"
 mutant gnl_reset gnl get_next_line.c 's/^	\*stash = NULL;$/	(void)stash;/'
 check 1 "get_next_line: stale static buffer is caught" gnl "$WORK/gnl_reset"
+mutant gnl_leak gnl get_next_line.c 's/^	free(stash);$/	(void)0;/'
+check 1 "get_next_line: real leak (old stash lost on every line) is caught" gnl "$WORK/gnl_leak"
+
+# NOT a failure: memory kept in the static variable after EOF ("still reachable" for valgrind)
+mutant gnl_reachable gnl get_next_line.c 's/^	if (!stash || !\*stash)$/	if (!stash)\
+		stash = gnl_sub("", 0, 0);\
+	if (stash \&\& !*stash)\
+		return (NULL);\
+	if (!stash || !*stash)/'
+check 0 "get_next_line: static kept after EOF is only a warning" gnl "$WORK/gnl_reachable"
+
 mutant ps_dup push_swap push_swap.c 's/if (s.a\[j\] == s.a\[i\])/if (0)/'
 check 1 "push_swap: missing duplicate check is caught" push_swap "$WORK/ps_dup"
 

@@ -258,6 +258,22 @@ voient. Sinon, lance `export PATH="$HOME/.local/bin:$PATH"`.
 </details>
 
 <details>
+<summary><b>LEAK ou « still reachable » ?</b></summary>
+
+Comme valgrind, hammer42 distingue deux cas :
+- **LEAK** : un bloc que plus rien ne pointe. C'est une vraie fuite, comptée comme échec.
+- **still reachable** : un bloc encore pointé par une variable `static`, par exemple le `stash` d'un get_next_line
+  gardé après le dernier `NULL`. Ce n'est pas une fuite : un seul avertissement, avec une explication.
+</details>
+
+<details>
+<summary><b>Ma libft est rangée en <code>srcs/</code> et <code>includes/</code></b></summary>
+
+Pas de souci : hammer42 cherche tes fichiers dans tout le projet. Il signale juste, en avertissement, que le sujet
+attend `libft.h` à la racine.
+</details>
+
+<details>
 <summary><b>Je pense avoir trouvé un faux positif</b></summary>
 
 Ouvre une issue avec le nom du test et le détail affiché (touche `⏎`). Les sujets ciblés sont ceux de **42 Next**
